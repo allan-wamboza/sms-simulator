@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMS Simulator – Admin</title>
+<style>
+  :root { --accent:#0a7d3b; --muted:#6b7280; --border:#e5e7eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:#f6f7f9; color:#111; }
+  header { padding:16px 24px; background:#fff; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:16px; }
+  header h1 { font-size:18px; margin:0; }
+  header a { color:var(--accent); text-decoration:none; font-size:14px; }
+  main { padding:20px 24px; max-width:1400px; margin:0 auto; }
+  .cards { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:18px; }
+  .card { background:#fff; border:1px solid var(--border); border-radius:10px; padding:12px 16px; min-width:160px; }
+  .card .v { font-size:24px; font-weight:700; }
+  .card .l { font-size:12px; color:var(--muted); }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  input, select, textarea { padding:7px 10px; border:1px solid #ccc; border-radius:6px; font:inherit; font-size:14px; }
+  button { padding:7px 14px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; font-size:14px; }
+  button.danger { background:#dc2626; }
+  button.ghost { background:#fff; color:#111; border:1px solid #ccc; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--border); border-radius:10px; overflow:hidden; font-size:13px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { background:#f3f4f6; font-weight:600; position:sticky; top:0; }
+  td.body { white-space:pre-wrap; word-break:break-word; max-width:480px; }
+  td.mono { font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:11px; background:#dcfce7; color:#166534; }
+  .tag.apikey { background:#dbeafe; color:#1e40af; }
+  .tag.basic { background:#fef3c7; color:#92400e; }
+  .tag.unknown { background:#fee2e2; color:#991b1b; }
+  details { background:#fff; border:1px solid var(--border); border-radius:10px; padding:12px 16px; margin-bottom:18px; }
+  summary { cursor:pointer; font-weight:600; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px; margin-top:12px; }
+  .grid label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:4px; }
+  #result { font-family:ui-monospace,Consolas,monospace; font-size:12px; white-space:pre-wrap; margin-top:10px; }
+  tr.new td { background:#f0fdf4; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛠️ SMS Simulator – Admin (Sent Messages)</h1>
+  <a href="/inbox">← Recipient inboxes</a>
+  <span style="margin-left:auto;font-size:12px;color:#6b7280" id="updated"></span>
+</header>
+<main>
+  <div class="cards" id="cards"></div>
+
+  <details>
+    <summary>Send a test SMS through the gateway API</summary>
+    <div class="grid">
+      <label>Auth method
+        <select id="authMethod"><option value="apikey">API key (X-API-Key)</option><option value="basic">Basic</option></select>
+      </label>
+      <label>API key <input id="apiKey" value="sim-key-1234567890"></label>
+      <label>Basic username <input id="user" value="wso2"></label>
+      <label>Basic password <input id="pass" value="wso2pass" type="password"></label>
+      <label>To (comma-separated)
+        <select id="toSel"></select>
+      </label>
+      <label>From <input id="from" value="WSO2-APIM"></label>
+    </div>
+    <div style="margin-top:10px;display:flex;gap:8px;align-items:flex-start">
+      <textarea id="body" rows="2" style="flex:1">Your verification code is 482913</textarea>
+      <button onclick="sendTest()">Send</button>
+    </div>
+    <div id="result"></div>
+  </details>
+
+  <div class="toolbar">
+    <input id="q" placeholder="Search number, sender or text…" style="width:280px">
+    <select id="phone"><option value="">All recipients</option></select>
+    <button class="ghost" onclick="load()">Refresh</button>
+    <label style="font-size:13px"><input type="checkbox" id="auto" checked> Auto-refresh (3s)</label>
+    <span style="flex:1"></span>
+    <button class="danger" onclick="clearAll()">Clear all messages</button>
+  </div>
+
+  <table>
+    <thead><tr>
+      <th>Time</th><th>To</th><th>From</th><th>Message</th><th>Status</th><th>Auth</th><th>Client / Endpoint</th><th>ID</th>
+    </tr></thead>
+    <tbody id="rows"><tr><td colspan="8">Loading…</td></tr></tbody>
+  </table>
+</main>
+
+<script>
+let recipients = [], known = new Set(), seenIds = null;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function norm(p) {
+  let d = String(p||'').replace(/\D/g,'');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.length === 10 && d.startsWith('0')) d = '251' + d.slice(1);
+  if (d.length === 9 && /^[79]/.test(d)) d = '251' + d;
+  return d;
+}
+function nameOf(m) { const r = recipients.find(r => norm(r.phone) === (m.toNormalized || norm(m.to))); return r ? r.name : null; }
+
+async function load() {
+  const qs = new URLSearchParams();
+  const q = document.getElementById('q').value.trim(); if (q) qs.set('q', q);
+  const ph = document.getElementById('phone').value; if (ph) qs.set('phone', ph);
+  const [msgs, st] = await Promise.all([
+    fetch('/ui/messages?' + qs).then(r => r.json()),
+    fetch('/ui/stats').then(r => r.json()),
+  ]);
+
+  document.getElementById('cards').innerHTML =
+    `<div class="card"><div class="v">${st.total}</div><div class="l">Total sent</div></div>` +
+    st.perRecipient.map(r => `<div class="card"><div class="v">${r.count}</div><div class="l">${esc(r.name)} · ${esc(r.phone)}</div></div>`).join('') +
+    `<div class="card"><div class="v">${st.toUnknownNumbers}</div><div class="l">To other numbers</div></div>`;
+
+  const rows = document.getElementById('rows');
+  if (!msgs.length) { rows.innerHTML = '<tr><td colspan="8" style="color:#6b7280">No messages</td></tr>'; }
+  else rows.innerHTML = msgs.map(m => {
+    const n = nameOf(m);
+    const isNew = seenIds && !seenIds.has(m.id);
+    return `<tr class="${isNew ? 'new' : ''}">
+      <td>${esc(new Date(m.timestamp).toLocaleString())}</td>
+      <td>${esc(m.to)}<br>${n ? `<span class="tag">${esc(n)}</span>` : '<span class="tag unknown">unknown</span>'}</td>
+      <td>${esc(m.from)}</td>
+      <td class="body">${esc(m.body)}</td>
+      <td><span class="tag">${esc(m.status)}</span></td>
+      <td><span class="tag ${esc(m.auth?.method)}">${esc(m.auth?.method)}</span><br>${esc(m.auth?.principal)}</td>
+      <td class="mono">${esc(m.client)}<br>${esc(m.endpoint)}<br><span style="color:#6b7280">${esc(m.userAgent)}</span></td>
+      <td class="mono">${esc(m.id)}</td>
+    </tr>`;
+  }).join('');
+  seenIds = new Set(msgs.map(m => m.id));
+  document.getElementById('updated').textContent = 'Last refresh ' + new Date().toLocaleTimeString();
+}
+
+async function clearAll() {
+  if (!confirm('Delete ALL stored messages?')) return;
+  await fetch('/ui/messages', { method: 'DELETE' });
+  seenIds = null; load();
+}
+
+async function sendTest() {
+  const headers = { 'Content-Type': 'application/json' };
+  if (document.getElementById('authMethod').value === 'apikey') headers['X-API-Key'] = document.getElementById('apiKey').value;
+  else headers['Authorization'] = 'Basic ' + btoa(document.getElementById('user').value + ':' + document.getElementById('pass').value);
+  const res = await fetch('/api/sms/send', {
+    method: 'POST', headers,
+    body: JSON.stringify({ to: document.getElementById('toSel').value, from: document.getElementById('from').value, message: document.getElementById('body').value }),
+  });
+  document.getElementById('result').textContent = res.status + ' ' + res.statusText + '\n' + await res.text();
+  load();
+}
+
+(async () => {
+  recipients = await fetch('/ui/recipients').then(r => r.json());
+  const opts = recipients.map(r => `<option value="${esc(r.phone)}">${esc(r.name)} (${esc(r.phone)})</option>`).join('');
+  document.getElementById('phone').innerHTML += opts;
+  document.getElementById('toSel').innerHTML = opts + `<option value="${esc(recipients.map(r => r.phone).join(','))}">All three</option>`;
+  document.getElementById('q').addEventListener('input', load);
+  document.getElementById('phone').addEventListener('change', load);
+  await load();
+  setInterval(() => { if (document.getElementById('auto').checked) load(); }, 3000);
+})();
+</script>
+</body>
+</html>

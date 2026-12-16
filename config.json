@@ -1,0 +1,23 @@
+{
+  "port": 8090,
+  "host": "0.0.0.0",
+  "storageFile": "data/messages.txt",
+  "defaultSender": "ETHIO-SIM",
+
+  "auth": {
+    "basic": [
+      { "username": "wso2", "password": "wso2pass" }
+    ],
+    "apiKeys": [
+      { "name": "wso2-apim", "key": "sim-key-1234567890" }
+    ],
+    "apiKeyHeaders": ["x-api-key", "apikey", "api-key"],
+    "apiKeyQueryParams": ["api_key", "apikey"]
+  },
+
+  "recipients": [
+    { "name": "Abebe Kebede", "phone": "+251911000001" },
+    { "name": "Sara Tesfaye", "phone": "+251911000002" },
+    { "name": "Dawit Alemu",  "phone": "+251911000003" }
+  ]
+}

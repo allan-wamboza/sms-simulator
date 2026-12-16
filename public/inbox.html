@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMS Simulator – Inbox</title>
+<style>
+  :root { --bg:#eef1f5; --phone:#111; --screen:#f7f7f9; --bubble:#e5e5ea; --accent:#0a7d3b; --muted:#6b7280; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:#111; }
+  header { padding:16px 24px; background:#fff; border-bottom:1px solid #ddd; display:flex; align-items:center; gap:16px; }
+  header h1 { font-size:18px; margin:0; }
+  header a { color:var(--accent); text-decoration:none; font-size:14px; }
+  .phones { display:flex; flex-wrap:wrap; gap:28px; justify-content:center; padding:28px 16px; }
+  .phone { width:340px; height:640px; background:var(--phone); border-radius:40px; padding:14px; box-shadow:0 10px 30px rgba(0,0,0,.25); display:flex; flex-direction:column; }
+  .screen { flex:1; background:var(--screen); border-radius:28px; overflow:hidden; display:flex; flex-direction:column; }
+  .status { display:flex; justify-content:space-between; font-size:12px; padding:8px 18px 4px; color:#333; }
+  .contact { text-align:center; padding:6px 10px 10px; border-bottom:1px solid #ddd; background:#fff; }
+  .avatar { width:44px; height:44px; border-radius:50%; background:var(--accent); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-weight:600; }
+  .contact .name { font-weight:600; margin-top:4px; }
+  .contact .num { font-size:12px; color:var(--muted); }
+  .badge { display:inline-block; background:#e11d48; color:#fff; border-radius:10px; font-size:11px; padding:1px 7px; margin-left:6px; vertical-align:middle; }
+  .msgs { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
+  .msg { background:var(--bubble); border-radius:16px 16px 16px 4px; padding:9px 12px; max-width:90%; font-size:14px; line-height:1.35; white-space:pre-wrap; word-break:break-word; }
+  .msg.new { animation: pop .6s ease; outline:2px solid #22c55e; }
+  @keyframes pop { from { transform:scale(.95); opacity:.3; } to { transform:scale(1); opacity:1; } }
+  .meta { font-size:11px; color:var(--muted); margin-top:4px; display:flex; justify-content:space-between; gap:8px; }
+  .otp { background:#fff3c4; padding:0 4px; border-radius:4px; font-weight:700; letter-spacing:1px; cursor:pointer; }
+  .empty { color:var(--muted); text-align:center; margin-top:40%; font-size:14px; }
+  .home { height:5px; width:120px; background:#555; border-radius:3px; margin:10px auto 2px; }
+  .custom { text-align:center; padding:0 16px 24px; font-size:14px; color:var(--muted); }
+  .custom input { padding:6px 10px; border:1px solid #ccc; border-radius:6px; width:200px; }
+  .custom button { padding:6px 12px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📱 SMS Simulator – Recipient Inboxes</h1>
+  <a href="/admin">Admin →</a>
+  <span style="margin-left:auto;font-size:12px;color:#6b7280" id="updated"></span>
+</header>
+
+<div class="phones" id="phones"></div>
+
+<div class="custom">
+  Watch another number:
+  <input id="extra" placeholder="+2519xxxxxxxx">
+  <button onclick="addPhone()">Add phone</button>
+</div>
+
+<script>
+const seen = {};      // phone -> Set of message ids already rendered
+let phones = [];
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function initials(n) { return n.split(/\s+/).map(x => x[0]).join('').slice(0,2).toUpperCase(); }
+// Highlight likely OTP codes (4–8 digit standalone numbers). Click to copy.
+function fmt(body) { return esc(body).replace(/\b(\d{4,8})\b/g, '<span class="otp" title="Click to copy" onclick="navigator.clipboard.writeText(\'$1\')">$1</span>'); }
+
+function render() {
+  const root = document.getElementById('phones');
+  root.innerHTML = phones.map((r, i) => `
+    <div class="phone">
+      <div class="screen">
+        <div class="status"><span>Ethio SIM</span><span id="clock-${i}"></span></div>
+        <div class="contact">
+          <div class="avatar">${esc(initials(r.name))}</div>
+          <div class="name">${esc(r.name)}<span class="badge" id="badge-${i}" style="display:none"></span></div>
+          <div class="num">${esc(r.phone)}</div>
+        </div>
+        <div class="msgs" id="msgs-${i}"><div class="empty">No messages yet</div></div>
+      </div>
+      <div class="home"></div>
+    </div>`).join('');
+  phones.forEach(r => seen[r.phone] = null);
+}
+
+async function refresh() {
+  const time = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  await Promise.all(phones.map(async (r, i) => {
+    document.getElementById('clock-' + i).textContent = time;
+    const res = await fetch('/ui/messages?phone=' + encodeURIComponent(r.phone));
+    const msgs = (await res.json()).reverse(); // oldest first, like a chat
+    const box = document.getElementById('msgs-' + i);
+    const first = seen[r.phone] === null;
+    const prev = seen[r.phone] || new Set();
+    if (!msgs.length) { box.innerHTML = '<div class="empty">No messages yet</div>'; seen[r.phone] = new Set(); return; }
+    let fresh = 0;
+    box.innerHTML = msgs.map(m => {
+      const isNew = !first && !prev.has(m.id);
+      if (isNew) fresh++;
+      return `<div class="msg ${isNew ? 'new' : ''}">
+        <div>${fmt(m.body)}</div>
+        <div class="meta"><span>From: ${esc(m.from)}</span><span>${new Date(m.timestamp).toLocaleString()}</span></div>
+      </div>`;
+    }).join('');
+    seen[r.phone] = new Set(msgs.map(m => m.id));
+    const badge = document.getElementById('badge-' + i);
+    badge.textContent = msgs.length; badge.style.display = 'inline-block';
+    if (fresh || first) box.scrollTop = box.scrollHeight;
+  }));
+  document.getElementById('updated').textContent = 'Auto-refresh every 3s · last ' + new Date().toLocaleTimeString();
+}
+
+function addPhone() {
+  const v = document.getElementById('extra').value.trim();
+  if (!v) return;
+  phones.push({ name: 'Custom', phone: v });
+  render(); refresh();
+  document.getElementById('extra').value = '';
+}
+
+(async () => {
+  phones = await (await fetch('/ui/recipients')).json();
+  render(); await refresh();
+  setInterval(refresh, 3000);
+})();
+</script>
+</body>
+</html>

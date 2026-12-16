@@ -1,0 +1,31 @@
+services:
+  sms-simulator:
+    build: .
+    image: sms-simulator:1.0.0
+    container_name: sms-simulator
+    restart: unless-stopped
+    ports:
+      - "${SMS_SIM_PORT:-8090}:8090"
+    environment:
+      PORT: 8090
+      HOST: 0.0.0.0
+      STORAGE_FILE: /app/data/messages.txt
+      # Optional extra credentials (added on top of those in config.json)
+      # API_KEY: change-me
+      # BASIC_USER: apim
+      # BASIC_PASS: change-me
+    volumes:
+      # Messages survive restarts; the file is visible on the host at ./data/messages.txt
+      - ./data:/app/data
+      # Edit config.json on the host (users, API keys, recipients), then restart the container
+      - ./config.json:/app/config.json:ro
+    networks:
+      - sms-net
+
+networks:
+  sms-net:
+    name: sms-net
+    # To let WSO2 containers reach the simulator at http://sms-simulator:8090,
+    # attach them to this network, or point this at their existing network:
+    #   external: true
+    #   name: <your-wso2-network>

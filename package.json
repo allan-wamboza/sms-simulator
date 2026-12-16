@@ -1,0 +1,14 @@
+{
+  "name": "sms-simulator",
+  "version": "1.0.0",
+  "description": "Simple SMS gateway simulator (Basic + API key auth) for testing WSO2 APIM notification flows",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}
