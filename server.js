@@ -273,6 +273,15 @@ function filterMessages(url) {
   return limit > 0 ? msgs.slice(0, limit) : msgs;
 }
 
+function deleteById(res, rawId) {
+  const id = decodeURIComponent(rawId);
+  const all = readMessages();
+  const rest = all.filter((x) => x.id !== id);
+  if (rest.length === all.length) return send(res, 404, { error: 'not_found', id });
+  rewriteMessages(rest);
+  return send(res, 200, { status: 'deleted', id });
+}
+
 function stats() {
   const msgs = readMessages();
   const known = new Set(RECIPIENTS.map((r) => normalizePhone(r.phone)));
@@ -328,6 +337,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/ui/messages') return send(res, 200, filterMessages(url));
     if (req.method === 'GET' && p === '/ui/stats') return send(res, 200, stats());
     if (req.method === 'DELETE' && p === '/ui/messages') { rewriteMessages([]); return send(res, 200, { status: 'cleared' }); }
+    if (req.method === 'DELETE' && p.startsWith('/ui/messages/')) return deleteById(res, p.slice('/ui/messages/'.length));
 
     // ---- Gateway API (Basic or API key) ----
     if (p.startsWith('/api') || SEND_PATHS.has(p)) {
@@ -344,14 +354,7 @@ const server = http.createServer(async (req, res) => {
         return m ? send(res, 200, m) : send(res, 404, { error: 'not_found', id });
       }
       if (req.method === 'DELETE' && p === '/api/messages') { rewriteMessages([]); return send(res, 200, { status: 'cleared' }); }
-      if (req.method === 'DELETE' && p.startsWith('/api/messages/')) {
-        const id = decodeURIComponent(p.slice('/api/messages/'.length));
-        const all = readMessages();
-        const rest = all.filter((x) => x.id !== id);
-        if (rest.length === all.length) return send(res, 404, { error: 'not_found', id });
-        rewriteMessages(rest);
-        return send(res, 200, { status: 'deleted', id });
-      }
+      if (req.method === 'DELETE' && p.startsWith('/api/messages/')) return deleteById(res, p.slice('/api/messages/'.length));
       if (req.method === 'GET' && p === '/api/recipients') return send(res, 200, RECIPIENTS);
       if (req.method === 'GET' && p === '/api/stats') return send(res, 200, stats());
       if (req.method === 'GET' && p === '/api/whoami') return send(res, 200, auth);

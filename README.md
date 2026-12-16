@@ -9,7 +9,7 @@ npm start        # or: node server.js
 
 | URL | What it is |
 |-----|------------|
-| http://localhost:8090/inbox | Three simulated phones that show what each recipient received (refreshes every 3 s) |
+| http://localhost:8090/inbox | Three simulated phones. Each shows a compact list of received messages (refreshes every 3 s). Click a row to see the full message and details, then use **‹ Back** (or Esc) or **Delete** |
 | http://localhost:8090/admin | All sent messages, counts, search, a clear button and a "send test SMS" form |
 | http://localhost:8090/health | Health check |
 
@@ -99,6 +99,20 @@ A request with no or wrong credentials gets `401`. A request missing the recipie
 | `GET /api/recipients` | The configured recipients |
 | `GET /api/stats` | Message counts |
 | `GET /api/whoami` | Shows which auth method and principal were used |
+
+## Postman collection
+
+[postman/sms-simulator.postman_collection.json](postman/sms-simulator.postman_collection.json) contains 37 requests with tests, in these folders:
+Send SMS (every auth method and payload style), Messages API, Inbox / UI endpoints, Negative tests (401/400/404), and Admin (destructive), which clears all messages.
+
+In the Postman app, import the file and adjust the collection variables (`baseUrl`, `apiKey`, `basicUser`, `basicPass`, `phone1`–`phone3`).
+To run it with the Postman CLI without clearing your messages, leave out the destructive folder:
+
+```bash
+postman collection run postman/sms-simulator.postman_collection.json \
+  -i "Health check" -i "Send SMS" -i "Messages API" -i "Inbox / UI endpoints (no auth)" -i "Negative tests"
+# to point it at another host, add: --env-var "baseUrl=http://<host>:8090"
+```
 
 ## Connecting WSO2
 
